@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
@@ -169,6 +170,18 @@ class SupabaseClient:
             "GET", "/auth/v1/user", access_token=self._require_token(access_token)
         )
 
+    def sign_out(self, access_token: str) -> None:
+        self._request(
+            "POST", "/auth/v1/logout", access_token=self._require_token(access_token)
+        )
+
+    @staticmethod
+    def _workspace_uuid(workspace_id: str) -> str:
+        try:
+            return str(uuid.UUID(str(workspace_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise CloudError("Workspace ID must be a valid UUID.") from None
+
     def list_workspaces(self, access_token: str) -> list:
         query = urlencode(
             {"select": "id,name,owner_id,created_at", "order": "created_at.asc"}
@@ -195,6 +208,49 @@ class SupabaseClient:
         )
         return result[0] if isinstance(result, list) and result else result
 
+    def list_projects(self, access_token: str, workspace_id: str) -> list:
+        workspace_id = self._workspace_uuid(workspace_id)
+        query = urlencode({
+            "select": "id,workspace_id,name,source_url,source_type,status,settings,created_at,updated_at",
+            "workspace_id": "eq." + workspace_id,
+            "order": "created_at.desc",
+        })
+        result = self._request(
+            "GET", "/rest/v1/projects?" + query,
+            access_token=self._require_token(access_token),
+        )
+        return result if isinstance(result, list) else []
+
+    def list_jobs(self, access_token: str, workspace_id: str, limit: int = 100) -> list:
+        workspace_id = self._workspace_uuid(workspace_id)
+        limit = max(1, min(int(limit), 500))
+        query = urlencode({
+            "select": "id,project_id,workspace_id,kind,status,stage,progress,error_message,created_at,started_at,ended_at",
+            "workspace_id": "eq." + workspace_id,
+            "order": "created_at.desc",
+            "limit": str(limit),
+        })
+        result = self._request(
+            "GET", "/rest/v1/jobs?" + query,
+            access_token=self._require_token(access_token),
+        )
+        return result if isinstance(result, list) else []
+
+    def list_clips(self, access_token: str, job_id: str) -> list:
+        job_id = str(job_id or "").strip()
+        if not job_id or len(job_id) > 160:
+            raise CloudError("A valid job ID is required.")
+        query = urlencode({
+            "select": "id,job_id,workspace_id,rank,clip_key,title,category,score,start_seconds,end_seconds,reason,metadata",
+            "job_id": "eq." + job_id,
+            "order": "rank.asc",
+        })
+        result = self._request(
+            "GET", "/rest/v1/clips?" + query,
+            access_token=self._require_token(access_token),
+        )
+        return result if isinstance(result, list) else []
+
     def create_project(
         self,
         access_token: str,
@@ -206,6 +262,7 @@ class SupabaseClient:
     ) -> dict:
         token = self._require_token(access_token)
         user = self.get_user(token)
+        workspace_id = self._workspace_uuid(workspace_id)
         payload = {
             "workspace_id": workspace_id,
             "created_by": user["id"],
@@ -232,6 +289,7 @@ class SupabaseClient:
     ) -> dict:
         token = self._require_token(access_token)
         user = self.get_user(token)
+        workspace_id = self._workspace_uuid(workspace_id)
         payload = {
             "id": job_id,
             "workspace_id": workspace_id,
@@ -307,6 +365,7 @@ class SupabaseClient:
         bucket: str = "vfab-private",
         upsert: bool = False,
     ) -> dict:
+        workspace_id = self._workspace_uuid(workspace_id)
         path = self._object_path(bucket, workspace_id + "/" + object_name)
         if not isinstance(data, bytes):
             raise CloudError("Asset content must be bytes.")
@@ -327,6 +386,7 @@ class SupabaseClient:
     ) -> str:
         if not 1 <= int(expires_in) <= 604800:
             raise CloudError("Signed URL expiry must be between 1 and 604800 seconds.")
+        workspace_id = self._workspace_uuid(workspace_id)
         path = self._object_path(bucket, workspace_id + "/" + object_name)
         result = self._request(
             "POST",
