@@ -32,9 +32,19 @@ It uses a publishable/anon key plus the signed-in user's access token. Do not pu
 
 ## Optional AI provider
 
-The existing story-analysis pipeline also supports OpenAI Chat Completions through the standard-library HTTP transport. Set `OPENAI_API_KEY` in the trusted process environment and select `openai` in Advanced options. The default model is `gpt-5.5`; the request uses JSON mode and `store: false`. API usage is billed separately by OpenAI. Keys are never stored in source control or sent to browsers.\n\n## Configuration
+The existing story-analysis pipeline also supports OpenAI Chat Completions through the standard-library HTTP transport. Set `OPENAI_API_KEY` in the trusted process environment and select `openai` in Advanced options. The default model is `gpt-5.5`; the request uses JSON mode and `store: false`. API usage is billed separately by OpenAI. Keys are never stored in source control or sent to browsers.
 
-Set these server-side or in a local environment before creating a client:
+## Configuration
+
+Set these server-side or in a local environment before creating a client. On Windows PowerShell, use:
+
+```powershell
+$env:SUPABASE_URL = "https://puasjdfyxtzqlynwulqp.supabase.co"
+$env:SUPABASE_PUBLISHABLE_KEY = "<your Supabase publishable key>"
+$env:OPENAI_API_KEY = "<optional OpenAI API key>"
+```
+
+The OpenAI key is optional. Without it, Ollama and Gemini remain selectable only when their services/credentials are available. These values belong in environment settings, not in source code or screenshots.
 
 ```text
 SUPABASE_URL=https://<project-ref>.supabase.co
