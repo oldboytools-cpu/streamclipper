@@ -41,7 +41,7 @@ Set these server-side or in a local environment before creating a client. On Win
 ```powershell
 $env:SUPABASE_URL = "https://puasjdfyxtzqlynwulqp.supabase.co"
 $env:SUPABASE_PUBLISHABLE_KEY = "<your Supabase publishable key>"
-$env:OPENAI_API_KEY = " <optional OpenAI API key>"
+$env:OPENAI_API_KEY = "<optional OpenAI API key>"
 $env:OPENAI_MODEL = "gpt-6.2-sol"
 ```
 
