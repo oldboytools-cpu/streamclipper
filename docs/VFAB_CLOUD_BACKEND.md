@@ -30,7 +30,9 @@ The private Storage bucket is `vfab-private`; object paths must be rooted at the
 
 It uses a publishable/anon key plus the signed-in user's access token. Do not put a Supabase service-role key in the desktop, Android, browser, or a distributed client.
 
-## Optional AI provider\n\nThe existing story-analysis pipeline also supports OpenAI Chat Completions through the standard-library HTTP transport. Set `OPENAI_API_KEY` in the trusted process environment and select `openai` in Advanced options. The default model is `gpt-5.5`; the request uses JSON mode and `store: false`. API usage is billed separately by OpenAI. Keys are never stored in source control or sent to browsers.\n\n## Configuration
+## Optional AI provider
+
+The existing story-analysis pipeline also supports OpenAI Chat Completions through the standard-library HTTP transport. Set `OPENAI_API_KEY` in the trusted process environment and select `openai` in Advanced options. The default model is `gpt-5.5`; the request uses JSON mode and `store: false`. API usage is billed separately by OpenAI. Keys are never stored in source control or sent to browsers.\n\n## Configuration
 
 Set these server-side or in a local environment before creating a client:
 
