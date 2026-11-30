@@ -185,7 +185,7 @@ def test_openai_key_only_in_bearer_header_and_never_logged(tmp_path, monkeypatch
     assert len(segs) == 1
     url, payload, headers = seen[0]
     assert url == llm.OPENAI_URL
-    assert payload["model"] == "gpt-5.5"
+    assert payload["model"] == "gpt-6.2-sol"
     assert payload["response_format"] == {"type": "json_object"}
     assert payload["store"] is False
     assert headers["Authorization"] == "Bearer " + secret
@@ -205,3 +205,18 @@ def test_openai_without_key_is_a_clear_error(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(llm.ToolError, match="OPENAI_API_KEY"):
         llm.analyze_transcript(_words(), "openai", "", "en", None, tmp_path)
+
+
+
+def test_openai_model_can_be_overridden_from_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-astra")
+    seen = []
+
+    def ok(url, payload, headers, timeout=180.0):
+        seen.append(payload["model"])
+        return {"choices": [{"message": {"content": GOOD}}]}
+
+    monkeypatch.setattr(llm, "_post_json", ok)
+    llm.analyze_transcript(_words(), "openai", "", "en", None, tmp_path)
+    assert seen == ["gpt-6.2-astra"]
