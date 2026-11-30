@@ -168,3 +168,40 @@ def test_language_rule_follows_the_stream():
     assert "plain, natural English" in llm.build_prompt("[00:01] no way bro", "en")
     assert "Devanagari" in llm.build_prompt("[00:01] अरे भाई क्या हुआ", "hi")
     assert "Hinglish" in llm.build_prompt("[00:01] arre bhai kya hua", "hi")
+
+
+def test_openai_key_only_in_bearer_header_and_never_logged(tmp_path, monkeypatch, capsys):
+    secret = "sk-test-not-a-real-key-123456789"
+    monkeypatch.setenv("OPENAI_API_KEY", secret)
+    seen = []
+
+    def ok(url, payload, headers, timeout=180.0):
+        seen.append((url, payload, headers))
+        return {"choices": [{"message": {"content": GOOD}}]}
+
+    monkeypatch.setattr(llm, "_post_json", ok)
+    state = RunState(tmp_path / "openai-state.json", "file:a", {"llm": "openai"})
+    segs = llm.analyze_transcript(_words(), "openai", "", "en", state, tmp_path)
+    assert len(segs) == 1
+    url, payload, headers = seen[0]
+    assert url == llm.OPENAI_URL
+    assert payload["model"] == "gpt-5.5"
+    assert payload["response_format"] == {"type": "json_object"}
+    assert payload["store"] is False
+    assert headers["Authorization"] == "Bearer " + secret
+
+    def boom(url, payload, headers, timeout=180.0):
+        raise urllib.error.URLError("rejected " + secret)
+
+    monkeypatch.setattr(llm, "_post_json", boom)
+    assert llm.analyze_transcript(_words(), "openai", "", "en", None, tmp_path / "second") == []
+    printed = capsys.readouterr()
+    assert secret not in printed.out + printed.err
+    stored = "".join(p.read_text(encoding="utf-8") for p in tmp_path.rglob("*.json"))
+    assert secret not in stored
+
+
+def test_openai_without_key_is_a_clear_error(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(llm.ToolError, match="OPENAI_API_KEY"):
+        llm.analyze_transcript(_words(), "openai", "", "en", None, tmp_path)
