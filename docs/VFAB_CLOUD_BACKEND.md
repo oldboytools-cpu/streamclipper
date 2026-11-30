@@ -16,7 +16,7 @@ The database migrations were applied to the live project and checked with Supaba
 
 The database includes profiles, workspaces and workspace roles, projects, jobs, ranked clips, media asset metadata, brand kits, publishing-account references, publish tasks, usage events and audit logs.
 
-Row Level Security is enabled on all application tables. A new Auth user receives a profile and a personal workspace. Usage metering and audit-log writes are not allowed from end-user sessions. OAuth credentials must be held in a server-side secret store; `publishing_accounts.credential_ref` is only a reference, never a raw token.
+Row Level Security is enabled on all application tables. Database triggers also reject child records that reference parent projects, jobs, clips or publishing accounts from a different workspace. A new Auth user receives a profile and a personal workspace. Usage metering and audit-log writes are not allowed from end-user sessions. OAuth credentials must be held in a server-side secret store; `publishing_accounts.credential_ref` is only a reference, never a raw token.
 
 The private Storage bucket is `vfab-private`; object paths must be rooted at the workspace UUID. Storage policies use workspace membership and role checks. The Free-tier test bucket has a 50 MiB per-object ceiling; the Python client enforces the same limit.
 
@@ -25,7 +25,7 @@ The private Storage bucket is `vfab-private`; object paths must be rooted at the
 `streamclipper.cloud.SupabaseClient` uses Python's standard library; it does not add a runtime dependency. It supports:
 - Supabase email/password sign-up and sign-in, refresh, and current-user lookup.
 - Workspace list/create.
-- Project and job creation, job status updates, and ranked-clip upserts.
+- Project, job and ranked-clip reads; project and job creation, job status updates, clip upserts, and sign-out.
 - Private Storage upload and expiring signed download URLs.
 
 It uses a publishable/anon key plus the signed-in user's access token. Do not put a Supabase service-role key in the desktop, Android, browser, or a distributed client.
@@ -61,4 +61,4 @@ The existing Render blueprint remains a paid, private, single-owner configuratio
 
 ## Tests
 
-`tests/test_cloud.py` exercises request construction, bearer-token propagation, role-aware API use, object-path validation and password checks with a fake HTTP transport. It requires no real credentials or network.
+`tests/test_cloud.py` exercises request construction, bearer-token propagation, scoped reads, sign-out, object-path validation, upload-size limits and password checks with a fake HTTP transport. It requires no real credentials or network.
