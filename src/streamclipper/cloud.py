@@ -225,7 +225,10 @@ class SupabaseClient:
         workspace_id = self._workspace_uuid(workspace_id)
         limit = max(1, min(int(limit), 500))
         query = urlencode({
-            "select": "id,project_id,workspace_id,kind,status,stage,progress,error_message,created_at,started_at,ended_at",
+            "select": (
+                "id,project_id,workspace_id,kind,status,stage,progress,error_message,"
+                "created_at,started_at,ended_at"
+            ),
             "workspace_id": "eq." + workspace_id,
             "order": "created_at.desc",
             "limit": str(limit),
@@ -241,7 +244,10 @@ class SupabaseClient:
         if not job_id or len(job_id) > 160:
             raise CloudError("A valid job ID is required.")
         query = urlencode({
-            "select": "id,job_id,workspace_id,rank,clip_key,title,category,score,start_seconds,end_seconds,reason,metadata",
+            "select": (
+                "id,job_id,workspace_id,rank,clip_key,title,category,score,"
+                "start_seconds,end_seconds,reason,metadata"
+            ),
             "job_id": "eq." + job_id,
             "order": "rank.asc",
         })
