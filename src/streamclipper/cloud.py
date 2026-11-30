@@ -108,12 +108,17 @@ class SupabaseClient:
             try:
                 raw_error = exc.read().decode("utf-8", "replace")
                 details = json.loads(raw_error) if raw_error else {}
-                message = details.get("msg") or details.get("message") or details.get("error_description") or details.get("error")
+                message = (
+                    details.get("msg")
+                    or details.get("message")
+                    or details.get("error_description")
+                    or details.get("error")
+                )
             except Exception:
                 message = ""
             # Avoid leaking credential-bearing response bodies into logs.
             raise CloudError(str(message or "Cloud request failed."), exc.code) from None
-        except (URLError, TimeoutError, OSError) as exc:
+        except (URLError, TimeoutError, OSError):
             raise CloudError("Cloud service could not be reached.") from None
 
         if not data:
