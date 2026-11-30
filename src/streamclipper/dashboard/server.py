@@ -156,6 +156,8 @@ def available_llms(ollama: bool = None) -> list:
         out.append("ollama")
     if os.environ.get("GEMINI_API_KEY"):
         out.append("gemini")
+    if os.environ.get("OPENAI_API_KEY"):
+        out.append("openai")
     return out
 
 
