@@ -15,6 +15,7 @@
 > VFAB AI project setup: [Windows + Android installation guide](VFAB_AI_START_HERE.md).
 > Product requirements and implementation status: [VFAB AI implementation backlog](VFAB_AI_IMPLEMENTATION_BACKLOG.md).
 > Windows packaged-build workflow: run [Build VFAB AI for Windows](.github/workflows/windows-exe.yml) from Actions to create a Windows bundle.
+> Cloud backend and AI-provider setup: [VFAB cloud backend](docs/VFAB_CLOUD_BACKEND.md).
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Foldboytools-cpu%2Fstreamclipper%2Ftree%2Fdeploy%2Fvfab-cloud-first)
 
@@ -105,6 +106,7 @@ With `--lan`, Share makes view-only links that work for people on the same Wi-Fi
 | Square video | `--ratio 1:1` |
 | More or fewer clips | `--min-score 40` (more) or `--max-clips 5` (cap) |
 | Better titles with a free local AI | `--llm ollama` |
+| Better story titles with OpenAI | `--llm openai` (GPT-6.2 Sol by default; set `OPENAI_MODEL=gpt-6.2-astra` for flagship quality; API billing applies) |
 | A podcast instead of gameplay | `--preset podcast-9x16` |
 | Set the webcam box yourself | `--cam-crop x,y,w,h` |
 

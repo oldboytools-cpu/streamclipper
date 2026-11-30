@@ -1,5 +1,5 @@
 """
-Optional LLM pass (--llm none|ollama|gemini): reads the transcript in ~8 min chunks and proposes story
+Optional LLM pass (--llm none|ollama|gemini|openai): reads the transcript in ~8 min chunks and proposes story
 segments with a hook, title, description and hashtags. Standard library only (urllib).
 The Gemini key comes from env GEMINI_API_KEY and goes only into the x-goog-api-key header: never into
 URLs, logs, state files or exception text.
@@ -15,10 +15,11 @@ from pathlib import Path
 from streamclipper.state import write_json_atomic
 from streamclipper.util import CATEGORIES, ToolError
 
-PROVIDERS = ("none", "ollama", "gemini")
-DEFAULT_MODELS = {"ollama": "qwen2.5:7b", "gemini": "gemini-2.5-flash"}
+PROVIDERS = ("none", "ollama", "gemini", "openai")
+DEFAULT_MODELS = {"ollama": "qwen2.5:7b", "gemini": "gemini-2.5-flash", "openai": "gpt-6.2-sol"}
 OLLAMA_URL = "http://localhost:11434/api/chat"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 CHUNK_S = 480.0
 _SENT_END = (".", "?", "!", "।", "॥")
 
@@ -31,10 +32,17 @@ def _secret() -> str:
     return os.environ.get("GEMINI_API_KEY", "")
 
 
+def _openai_secret() -> str:
+    return os.environ.get("OPENAI_API_KEY", "")
+
+
 def _scrub(text) -> str:
-    """Remove the API key from any text before it is printed, stored or raised."""
-    text, key = str(text), _secret()
-    return text.replace(key, "***") if key else text
+    """Remove configured provider keys before text is printed, stored or raised."""
+    text = str(text)
+    for key in (_secret(), _openai_secret()):
+        if key:
+            text = text.replace(key, "***")
+    return text
 
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: float = 180.0) -> dict:
@@ -128,19 +136,37 @@ def _call(provider: str, model: str, prompt: str) -> str:
             }
             reply = _post_json(OLLAMA_URL, payload, {})
             return str((reply.get("message") or {}).get("content") or "")
-        key = _secret()
-        if not key:
-            raise ToolError(
-                "--llm gemini needs your own free key in the environment variable GEMINI_API_KEY.",
-                "PowerShell: $env:GEMINI_API_KEY = '<your key>'  (get one at aistudio.google.com; never share it)",
-            )
-        payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
-        }
-        reply = _post_json(GEMINI_URL.format(model=model), payload, {"x-goog-api-key": key})
-        parts = (((reply.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or [{}]
-        return str(parts[0].get("text") or "")
+        if provider == "gemini":
+            key = _secret()
+            if not key:
+                raise ToolError(
+                    "--llm gemini needs your own key in GEMINI_API_KEY.",
+                    "Set GEMINI_API_KEY in the process environment; never share or commit it.",
+                )
+            payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+            }
+            reply = _post_json(GEMINI_URL.format(model=model), payload, {"x-goog-api-key": key})
+            parts = (((reply.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or [{}]
+            return str(parts[0].get("text") or "")
+        if provider == "openai":
+            key = _openai_secret()
+            if not key:
+                raise ToolError(
+                    "--llm openai needs your own API key in OPENAI_API_KEY.",
+                    "Set OPENAI_API_KEY in the server environment; never share or commit it.",
+                )
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "response_format": {"type": "json_object"},
+                "store": False,
+            }
+            reply = _post_json(OPENAI_URL, payload, {"Authorization": "Bearer " + key})
+            choices = reply.get("choices") or []
+            message = (choices[0].get("message") or {}) if choices else {}
+            return str(message.get("content") or "")
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError) as e:
         detail = getattr(e, "reason", None) or e
         code = getattr(e, "code", None)
@@ -205,8 +231,10 @@ def analyze_transcript(
     if provider == "none" or not words:
         return []
     if provider not in PROVIDERS:
-        raise ToolError(f"Unknown --llm '{provider}'.", "use none, ollama or gemini")
-    model = model or DEFAULT_MODELS[provider]
+        raise ToolError(f"Unknown --llm '{provider}'.", "use none, ollama, gemini or openai")
+    if not model:
+        model = os.environ.get("OPENAI_MODEL", "").strip() if provider == "openai" else ""
+        model = model or DEFAULT_MODELS[provider]
     talk = content == "talk"
     llm_dir = Path(work_dir) / "llm" / re.sub(r"[^\w.-]+", "_", f"{provider}_{model}" + ("_talk" if talk else ""))
     chunks = transcript_chunks(words)
