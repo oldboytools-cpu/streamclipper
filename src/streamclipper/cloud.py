@@ -305,6 +305,8 @@ class SupabaseClient:
         path = self._object_path(bucket, workspace_id + "/" + object_name)
         if not isinstance(data, bytes):
             raise CloudError("Asset content must be bytes.")
+        if len(data) > 50 * 1024 * 1024:
+            raise CloudError("Asset exceeds the 50 MiB private Storage upload limit.")
         return self._request(
             "POST",
             "/storage/v1/object/" + path,
