@@ -106,7 +106,7 @@ With `--lan`, Share makes view-only links that work for people on the same Wi-Fi
 | Square video | `--ratio 1:1` |
 | More or fewer clips | `--min-score 40` (more) or `--max-clips 5` (cap) |
 | Better titles with a free local AI | `--llm ollama` |
-| Better story titles with OpenAI | `--llm openai` (set `OPENAI_API_KEY` first; API billing applies) |
+| Better story titles with OpenAI | `--llm openai` (GPT-6.2 Sol by default; set `OPENAI_MODEL=gpt-6.2-astra` for flagship quality; API billing applies) |
 | A podcast instead of gameplay | `--preset podcast-9x16` |
 | Set the webcam box yourself | `--cam-crop x,y,w,h` |
 
