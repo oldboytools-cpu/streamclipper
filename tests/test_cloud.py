@@ -81,6 +81,37 @@ class CloudClientTests(unittest.TestCase):
         with self.assertRaises(CloudError):
             self.client.sign_up("creator@example.com", "short")
 
+    def test_sign_out_uses_authenticated_session(self):
+        self.responses.append({})
+        self.client.sign_out("user-jwt")
+        req, _ = self.requests[-1]
+        self.assertEqual(req.get_method(), "POST")
+        self.assertTrue(req.full_url.endswith("/auth/v1/logout"))
+        self.assertEqual(req.get_header("Authorization"), "Bearer user-jwt")
+
+    def test_list_projects_filters_by_workspace_and_uses_user_token(self):
+        self.responses.append([{"id": "project-1"}])
+        result = self.client.list_projects(
+            "user-jwt", "11111111-1111-4111-8111-111111111111"
+        )
+        req, _ = self.requests[-1]
+        self.assertEqual(result[0]["id"], "project-1")
+        self.assertIn("workspace_id=eq.", req.full_url)
+        self.assertEqual(req.get_header("Authorization"), "Bearer user-jwt")
+
+    def test_reject_invalid_workspace_id_before_storage_call(self):
+        with self.assertRaises(CloudError):
+            self.client.upload_asset("jwt", "not-a-uuid", "clip.mp4", b"x")
+        self.assertEqual(self.requests, [])
+
+    def test_reject_oversized_asset_before_storage_call(self):
+        with self.assertRaises(CloudError):
+            self.client.upload_asset(
+                "jwt", "11111111-1111-4111-8111-111111111111",
+                "clip.mp4", b"x" * (50 * 1024 * 1024 + 1)
+            )
+        self.assertEqual(self.requests, [])
+
 
 if __name__ == "__main__":
     unittest.main()
