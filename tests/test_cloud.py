@@ -47,10 +47,10 @@ class CloudClientTests(unittest.TestCase):
     def test_create_workspace_resolves_user_and_uses_rls_token(self):
         self.responses.extend([
             {"id": "user-1"},
-            [{"id": "workspace-1", "name": "My Studio"}],
+            [{"id": "11111111-1111-4111-8111-111111111111", "name": "My Studio"}],
         ])
         result = self.client.create_workspace("user-jwt", "My Studio")
-        self.assertEqual(result["id"], "workspace-1")
+        self.assertEqual(result["id"], "11111111-1111-4111-8111-111111111111")
         user_req, _ = self.requests[-2]
         create_req, _ = self.requests[-1]
         self.assertEqual(user_req.get_header("Authorization"), "Bearer user-jwt")
@@ -63,19 +63,19 @@ class CloudClientTests(unittest.TestCase):
             self.client.update_job("jwt", "job-1", {"created_by": "attacker"})
 
     def test_storage_path_is_scoped_and_encoded(self):
-        self.responses.append({"Key": "vfab-private/workspace-1/a%20b.mp4"})
+        self.responses.append({"Key": "vfab-private/11111111-1111-4111-8111-111111111111/a%20b.mp4"})
         self.client.upload_asset(
-            "jwt", "workspace-1", "a b.mp4", b"video",
+            "jwt", "11111111-1111-4111-8111-111111111111", "a b.mp4", b"video",
             content_type="video/mp4",
         )
         req, _ = self.requests[-1]
-        self.assertTrue(req.full_url.endswith("/storage/v1/object/vfab-private/workspace-1/a%20b.mp4"))
+        self.assertTrue(req.full_url.endswith("/storage/v1/object/vfab-private/11111111-1111-4111-8111-111111111111/a%20b.mp4"))
         self.assertEqual(req.data, b"video")
         self.assertEqual(req.get_header("X-upsert"), "false")
 
     def test_storage_rejects_parent_path(self):
         with self.assertRaises(CloudError):
-            self.client.upload_asset("jwt", "workspace-1", "../private.mp4", b"x")
+            self.client.upload_asset("jwt", "11111111-1111-4111-8111-111111111111", "../private.mp4", b"x")
 
     def test_sign_up_requires_minimum_password_length(self):
         with self.assertRaises(CloudError):
