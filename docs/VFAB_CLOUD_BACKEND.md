@@ -1,0 +1,52 @@
+# VFAB cloud backend foundation
+
+This change adds the first reusable cloud layer without changing the existing local-first clipper.
+
+## Infrastructure already provisioned
+
+- Supabase project: `vfab-ai-platform`
+- Region: Mumbai (`ap-south-1`)
+- Project ref: `puasjdfyxtzqlynwulqp`
+- Supabase organization: `VFAB` (Free plan at time of setup)
+- Cost quote returned by Supabase for project creation: **$0/month**
+
+The database migrations were applied to the live project and checked with Supabase's project linter. Security, performance and health checks returned no current warnings.
+
+## Data model
+
+The database includes profiles, workspaces and workspace roles, projects, jobs, ranked clips, media asset metadata, brand kits, publishing-account references, publish tasks, usage events and audit logs.
+
+Row Level Security is enabled on all application tables. A new Auth user receives a profile and a personal workspace. Usage metering and audit-log writes are not allowed from end-user sessions. OAuth credentials must be held in a server-side secret store; `publishing_accounts.credential_ref` is only a reference, never a raw token.
+
+The private Storage bucket is `vfab-private`; object paths must be rooted at the workspace UUID. Storage policies use workspace membership and role checks.
+
+## Python client
+
+`streamclipper.cloud.SupabaseClient` uses Python's standard library; it does not add a runtime dependency. It supports:
+- Supabase email/password sign-up and sign-in, refresh, and current-user lookup.
+- Workspace list/create.
+- Project and job creation, job status updates, and ranked-clip upserts.
+- Private Storage upload and expiring signed download URLs.
+
+It uses a publishable/anon key plus the signed-in user's access token. Do not put a Supabase service-role key in the desktop, Android, browser, or a distributed client.
+
+## Configuration
+
+Set these server-side or in a local environment before creating a client:
+
+```text
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+For older projects, `SUPABASE_ANON_KEY` is accepted as a compatibility fallback. The client rejects non-HTTPS project URLs.
+
+## Important product boundary
+
+This is a backend foundation, not yet a complete cloud SaaS release. The current dashboard and local `JobStore` still run on a single workspace and are not yet wired to Supabase sign-in, per-user job isolation, cloud queue workers, or cloud object-storage playback. Those integrations need to be built and tested before enabling multi-user cloud mode.
+
+The existing Render blueprint remains a paid, private, single-owner configuration. No Render service has been deployed by this change. Do not expose the current dashboard as a multi-user app.
+
+## Tests
+
+`tests/test_cloud.py` exercises request construction, bearer-token propagation, role-aware API use, object-path validation and password checks with a fake HTTP transport. It requires no real credentials or network.
