@@ -951,7 +951,7 @@ async function pageHome(root) {
   maxIn.addEventListener("change", () => (st.max_clips = Number(maxIn.value)));
   const llmOpts = [["none", "None (rule-based titles)"]];
   llmOpts.push(OPTS.llms.includes("ollama") ? ["ollama", "Ollama (on this PC)"] : ["ollama", "Ollama (not running)", true]);
-  llmOpts.push(OPTS.llms.includes("gemini") ? ["gemini", "Gemini"] : ["gemini", "Gemini (needs GEMINI_API_KEY)", true]);
+  llmOpts.push(OPTS.llms.includes("gemini") ? ["gemini", "Gemini"] : ["gemini", "Gemini (needs GEMINI_API_KEY)", true]);\n  llmOpts.push(OPTS.llms.includes("openai") ? ["openai", "OpenAI (cloud AI)"] : ["openai", "OpenAI (needs OPENAI_API_KEY)", true]);
   const llmSel = sel(llmOpts, "none", { id: "adv-llm", onchange: (e) => (st.llm = e.target.value) });
   const ratioSel = sel(OPTS.ratios, st.ratio, { id: "adv-ratio", onchange: (e) => (st.ratio = e.target.value) });
   const asrSel = sel([["turbo", "Turbo (Tiny model + candidate regions)"], ["regions", "Balanced (candidate regions)"], ["full", "Full stream (best speech coverage, slow)"], ["none", "No transcription (fastest, less speech context)"]], st.asr, { id: "adv-asr", onchange: (e) => (st.asr = e.target.value) });
