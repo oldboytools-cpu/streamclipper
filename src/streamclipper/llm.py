@@ -18,7 +18,8 @@ from streamclipper.util import CATEGORIES, ToolError
 PROVIDERS = ("none", "ollama", "gemini", "openai")
 DEFAULT_MODELS = {"ollama": "qwen2.5:7b", "gemini": "gemini-2.5-flash", "openai": "gpt-5.5"}
 OLLAMA_URL = "http://localhost:11434/api/chat"
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"\nOPENAI_URL = "https://api.openai.com/v1/chat/completions"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 CHUNK_S = 480.0
 _SENT_END = (".", "?", "!", "।", "॥")
 
@@ -31,10 +32,17 @@ def _secret() -> str:
     return os.environ.get("GEMINI_API_KEY", "")
 
 
+def _openai_secret() -> str:
+    return os.environ.get("OPENAI_API_KEY", "")
+
+
 def _scrub(text) -> str:
-    """Remove the API key from any text before it is printed, stored or raised."""
-    text, key = str(text), _secret()
-    return text.replace(key, "***") if key else text
+    """Remove configured provider keys before text is printed, stored or raised."""
+    text = str(text)
+    for key in (_secret(), _openai_secret()):
+        if key:
+            text = text.replace(key, "***")
+    return text
 
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: float = 180.0) -> dict:
