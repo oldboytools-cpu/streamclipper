@@ -16,7 +16,7 @@ from streamclipper.state import write_json_atomic
 from streamclipper.util import CATEGORIES, ToolError
 
 PROVIDERS = ("none", "ollama", "gemini", "openai")
-DEFAULT_MODELS = {"ollama": "qwen2.5:7b", "gemini": "gemini-2.5-flash", "openai": "gpt-5.5"}
+DEFAULT_MODELS = {"ollama": "qwen2.5:7b", "gemini": "gemini-2.5-flash", "openai": "gpt-6.2-sol"}
 OLLAMA_URL = "http://localhost:11434/api/chat"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -232,7 +232,9 @@ def analyze_transcript(
         return []
     if provider not in PROVIDERS:
         raise ToolError(f"Unknown --llm '{provider}'.", "use none, ollama, gemini or openai")
-    model = model or DEFAULT_MODELS[provider]
+    if not model:
+        model = os.environ.get("OPENAI_MODEL", "").strip() if provider == "openai" else ""
+        model = model or DEFAULT_MODELS[provider]
     talk = content == "talk"
     llm_dir = Path(work_dir) / "llm" / re.sub(r"[^\w.-]+", "_", f"{provider}_{model}" + ("_talk" if talk else ""))
     chunks = transcript_chunks(words)
