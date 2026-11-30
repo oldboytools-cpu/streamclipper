@@ -292,7 +292,7 @@ with check (bucket_id='vfab-private'
 
 create policy "workspace editors update own assets" on storage.objects for update to authenticated
 using (bucket_id='vfab-private'
-  and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f4f4f4f4}$'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   and private.has_workspace_role(((storage.foldername(name))[1])::uuid,(select auth.uid()),array['owner','admin','editor']))
 with check (bucket_id='vfab-private'
   and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
