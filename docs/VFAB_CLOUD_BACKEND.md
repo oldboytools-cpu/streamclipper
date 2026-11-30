@@ -41,7 +41,8 @@ Set these server-side or in a local environment before creating a client. On Win
 ```powershell
 $env:SUPABASE_URL = "https://puasjdfyxtzqlynwulqp.supabase.co"
 $env:SUPABASE_PUBLISHABLE_KEY = "<your Supabase publishable key>"
-$env:OPENAI_API_KEY = "<optional OpenAI API key>"\n$env:OPENAI_MODEL = "gpt-6.2-sol"
+$env:OPENAI_API_KEY = " <optional OpenAI API key>"
+$env:OPENAI_MODEL = "gpt-6.2-sol"
 ```
 
 The OpenAI key is optional. Without it, Ollama and Gemini remain selectable only when their services/credentials are available. These values belong in environment settings, not in source code or screenshots.
