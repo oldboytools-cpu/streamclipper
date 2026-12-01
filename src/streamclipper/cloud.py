@@ -16,6 +16,12 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
+# A Supabase publishable key is designed to be present in client applications. Database
+# authorization is enforced by Row Level Security; never replace this with a service-role key.
+DEFAULT_SUPABASE_URL = "https://puasjdfyxtzqlynwulqp.supabase.co"
+DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_kqzqDRfZ56xq5OhQbM1UtQ_HyhGnh1i"
+
+
 class CloudError(RuntimeError):
     """A sanitized Supabase/API error."""
 
@@ -32,17 +38,14 @@ class CloudConfig:
 
     @classmethod
     def from_env(cls) -> "CloudConfig":
-        url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+        url = (
+            os.environ.get("SUPABASE_URL") or DEFAULT_SUPABASE_URL
+        ).strip().rstrip("/")
         key = (
             os.environ.get("SUPABASE_PUBLISHABLE_KEY")
             or os.environ.get("SUPABASE_ANON_KEY")
-            or ""
+            or DEFAULT_SUPABASE_PUBLISHABLE_KEY
         ).strip()
-        if not url or not key:
-            raise CloudError(
-                "Cloud is not configured. Set SUPABASE_URL and "
-                "SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY)."
-            )
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.netloc:
             raise CloudError("SUPABASE_URL must be an HTTPS URL.")
