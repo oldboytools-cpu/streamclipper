@@ -109,9 +109,12 @@ VFAB AI is a local-first AI clipping and creator studio. Windows is the primary 
 - Local mode must continue to work independently.
 
 ### Current implementation status
-- A Render Blueprint configures a paid, private, single-owner workspace.
-- It has not been deployed or production-verified.
-- This configuration is not a multi-user SaaS and must not be exposed as one.
+- The VFAB Supabase project is created in Mumbai with profiles, workspaces, projects, jobs, ranked clips, brand-kit/account references, usage/audit tables, RLS and private Storage.
+- The local dashboard now provides optional email sign-up/sign-in, an HttpOnly session cookie, automatic metadata sync for new jobs, background status/progress sync, final ranked-clip sync and a manual action to sync existing local jobs.
+- Only project/job/clip metadata is synced. Source videos, local paths, MP4s, thumbnails and CapCut drafts remain on the local machine; this is not remote processing.
+- Cloud sync is disabled in LAN mode. The local JobStore is still one shared workspace per installation, not separately partitioned per cloud user. Server sessions are memory-only and require sign-in again after restart.
+- A Render Blueprint configures a paid, private, single-owner workspace, but it has not been deployed or production-verified.
+- Remote workers, cloud media storage/playback, production tenant isolation, billing, quotas, backups and retention remain unfinished. This is not a multi-user SaaS and must not be exposed as one.
 
 ## 8. Accounts, subscriptions and scale
 
