@@ -98,6 +98,8 @@ Run `streamclipper dashboard`. It runs on your PC and opens in the browser: past
 ![Dashboard](docs/media/dashboard.png)
 With `--lan`, Share makes view-only links that work for people on the same Wi-Fi/network. Details: [docs/GUIDE.md](docs/GUIDE.md#dashboard).
 
+Optional: open **Settings → VFAB cloud account** to sign in and sync project/job/clip metadata to Supabase. Video files remain local; this does not run jobs in the cloud. Cloud account sync is only available in local dashboard mode, not `--lan`.
+
 ## Common options
 
 | You want | Add |
