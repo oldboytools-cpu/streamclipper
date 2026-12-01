@@ -142,7 +142,11 @@ def test_cloud_signin_and_local_job_metadata_sync(tmp_path, monkeypatch):
         assert updated["cloud_project_id"] == fake.projects[1]["id"]
         assert second_remote_job_id != first_remote_job_id
         assert fake.jobs[1]["id"] == second_remote_job_id
-        assert any(row["job_id"] == second_remote_job_id and row["workspace_id"] == "33333333-3333-4333-8333-333333333333" for row in fake.clips)
+        assert any(
+            row["job_id"] == second_remote_job_id
+            and row["workspace_id"] == "33333333-3333-4333-8333-333333333333"
+            for row in fake.clips
+        )
 
         status, _headers, _body = dash.req("POST", "/api/cloud/signout", {}, cookie=cookie)
         assert status == 200 and fake.signed_out == ["access-test"]
