@@ -6,14 +6,14 @@ key in a desktop, mobile, browser, or distributed application.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import os
-import uuid
-from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
+import uuid
 
 
 # A Supabase publishable key is designed to be present in client applications. Database
