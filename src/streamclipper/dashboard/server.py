@@ -544,9 +544,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_json(self, status: int, obj):
+    def _send_json(self, status: int, obj, headers: dict = None):
         body = json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
-        self._send(status, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        response_headers = {"Cache-Control": "no-store"}
+        response_headers.update(headers or {})
+        self._send(status, body, "application/json; charset=utf-8", response_headers)
 
     def _send_text(self, status: int, text: str):
         self._send(status, text.encode("utf-8"), "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
@@ -662,6 +664,109 @@ class Handler(BaseHTTPRequestHandler):
         self._send_page(401, "Access token needed", "Open the link printed in the terminal.")
         return False
 
+    def _cloud_cookie_id(self) -> str:
+        try:
+            cookies = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return ""
+        return cookies[CLOUD_COOKIE].value if CLOUD_COOKIE in cookies else ""
+
+    def _cloud_cookie_header(self, session_id: str = "", clear: bool = False) -> str:
+        scheme = "http"
+        if os.environ.get("STREAMCLIPPER_TRUST_PROXY") == "1":
+            forwarded = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+            if forwarded in ("http", "https"):
+                scheme = forwarded
+        secure = "; Secure" if scheme == "https" else ""
+        if clear:
+            return f"{CLOUD_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}"
+        return (
+            f"{CLOUD_COOKIE}={session_id}; HttpOnly; SameSite=Strict; Path=/; "
+            f"Max-Age=2592000{secure}"
+        )
+
+    def _cloud_session_context(self):
+        if self.server.lan:
+            return "", None
+        session_id = self._cloud_cookie_id()
+        if not session_id:
+            return "", None
+        with self.server.cloud_lock:
+            session = self.server.cloud_sessions.get(session_id)
+            if not session:
+                return "", None
+            snapshot = dict(session)
+        if float(snapshot.get("expires_at") or 0) <= time.time() + 60:
+            try:
+                refreshed = self.server.get_cloud_client().refresh_session(snapshot.get("refresh_token") or "")
+                if not refreshed.get("access_token"):
+                    raise CloudError("Supabase session refresh returned no access token.")
+                snapshot["access_token"] = refreshed["access_token"]
+                snapshot["refresh_token"] = refreshed.get("refresh_token") or snapshot.get("refresh_token")
+                snapshot["expires_at"] = time.time() + int(refreshed.get("expires_in") or 3600)
+                with self.server.cloud_lock:
+                    if session_id in self.server.cloud_sessions:
+                        self.server.cloud_sessions[session_id].update(snapshot)
+            except CloudError:
+                with self.server.cloud_lock:
+                    self.server.cloud_sessions.pop(session_id, None)
+                return "", None
+        return session_id, snapshot
+
+    def _cloud_store_session(self, auth_data: dict) -> tuple:
+        access_token = str(auth_data.get("access_token") or "")
+        refresh_token = str(auth_data.get("refresh_token") or "")
+        if not access_token or not refresh_token:
+            raise CloudError("Supabase did not return a complete sign-in session.")
+        client = self.server.get_cloud_client()
+        user = client.get_user(access_token)
+        workspaces = client.list_workspaces(access_token)
+        if not workspaces:
+            workspace = client.create_workspace(access_token, "My Workspace")
+        else:
+            workspace = next(
+                (item for item in workspaces if item.get("owner_id") == user.get("id")),
+                workspaces[0],
+            )
+        if not workspace or not workspace.get("id"):
+            raise CloudError("No accessible VFAB workspace was found for this account.")
+        session_id = secrets.token_urlsafe(32)
+        session = {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "expires_at": time.time() + int(auth_data.get("expires_in") or 3600),
+            "user_id": user.get("id"),
+            "email": user.get("email") or "",
+            "workspace": workspace,
+        }
+        with self.server.cloud_lock:
+            self.server.cloud_sessions[session_id] = session
+        return session_id, session
+
+    def _cloud_status(self) -> dict:
+        if self.server.lan:
+            return {
+                "enabled": False,
+                "connected": False,
+                "reason": "Cloud account sync is disabled in LAN mode because this dashboard uses one shared local workspace.",
+            }
+        try:
+            client = self.server.get_cloud_client()
+        except CloudError as exc:
+            return {"enabled": False, "connected": False, "reason": str(exc)}
+        session_id, session = self._cloud_session_context()
+        if not session:
+            return {"enabled": True, "connected": False, "project": client.config.url}
+        workspace = session.get("workspace") or {}
+        return {
+            "enabled": True,
+            "connected": True,
+            "email": session.get("email") or "",
+            "workspace_name": workspace.get("name") or "VFAB workspace",
+            "workspace_id": workspace.get("id"),
+            "project": client.config.url,
+        }
+
     def _csrf_ok(self) -> bool:
         given = self.headers.get("X-CSRF-Token", "")
         if not given or not hmac.compare_digest(given.encode(), self.server.csrf.encode()):
@@ -735,6 +840,8 @@ class Handler(BaseHTTPRequestHandler):
         if segs[0] != "api":
             raise HttpError(404, "Not found.")
         api = segs[1:]
+        if api == ["cloud"]:
+            return self._send_json(200, self._cloud_status())
         if api == ["options"]:
             return self._send_json(200, self._options())
         if api == ["jobs"]:
@@ -794,6 +901,69 @@ class Handler(BaseHTTPRequestHandler):
         if segs[:1] != ["api"]:
             raise HttpError(404, "Not found.")
         api = segs[1:]
+        if api == ["cloud", "signup"]:
+            if srv.lan:
+                raise HttpError(403, "Cloud account sync is disabled in LAN mode.")
+            email = str(body.get("email") or "").strip()
+            password = str(body.get("password") or "")
+            display_name = str(body.get("name") or "").strip()
+            if len(email) > 320 or len(password) > 256 or len(display_name) > 120:
+                raise HttpError(400, "Please check the account details.")
+            try:
+                result = srv.get_cloud_client().sign_up(email, password, display_name)
+                if result.get("access_token") and result.get("refresh_token"):
+                    sid, _session = self._cloud_store_session(result)
+                    return self._send_json(
+                        201,
+                        {"connected": True, "account": self._cloud_status()},
+                        {"Set-Cookie": self._cloud_cookie_header(sid)},
+                    )
+                return self._send_json(
+                    202,
+                    {"connected": False, "message": "Account created. Check your email to confirm it, then sign in here."},
+                )
+            except CloudError as exc:
+                raise HttpError(400, str(exc)) from None
+        if api == ["cloud", "signin"]:
+            if srv.lan:
+                raise HttpError(403, "Cloud account sync is disabled in LAN mode.")
+            email = str(body.get("email") or "").strip()
+            password = str(body.get("password") or "")
+            if len(email) > 320 or len(password) > 256:
+                raise HttpError(400, "Please check the account details.")
+            try:
+                result = srv.get_cloud_client().sign_in(email, password)
+                sid, _session = self._cloud_store_session(result)
+                return self._send_json(
+                    200,
+                    {"connected": True, "account": self._cloud_status()},
+                    {"Set-Cookie": self._cloud_cookie_header(sid)},
+                )
+            except CloudError as exc:
+                raise HttpError(401 if exc.status in (400, 401) else 502, str(exc)) from None
+        if api == ["cloud", "signout"]:
+            sid, session = self._cloud_session_context()
+            if sid:
+                with srv.cloud_lock:
+                    srv.cloud_sessions.pop(sid, None)
+                try:
+                    srv.get_cloud_client().sign_out(session.get("access_token") or "")
+                except CloudError:
+                    pass
+            return self._send_json(
+                200,
+                {"connected": False},
+                {"Set-Cookie": self._cloud_cookie_header(clear=True)},
+            )
+        if api == ["cloud", "sync"]:
+            sid, session = self._cloud_session_context()
+            if not sid or not session:
+                raise HttpError(401, "Sign in to your VFAB cloud account first.")
+            jobs = srv.store.list()
+            for job in jobs:
+                srv.store.update(job["id"], cloud_session_id=sid, cloud_sync_error="")
+                srv.schedule_cloud_sync(job["id"], sid, force=True)
+            return self._send_json(202, {"queued": len(jobs), "message": f"Cloud sync queued for {len(jobs)} local job(s)."})
         if api == ["jobs"]:
             return self._send_json(201, self._new_job(body))
         if len(api) == 3 and api[0] == "jobs":
@@ -1090,6 +1260,10 @@ class Handler(BaseHTTPRequestHandler):
             argv = build_vod_argv(source, opts, jdir, kit)
         label = source if re.match(r"^https?://", source, re.I) else Path(source).name
         job = srv.store.create(opts["mode"], label[:200], argv, opts, job_id=job_id)
+        cloud_session_id, _cloud_session = self._cloud_session_context()
+        if cloud_session_id:
+            srv.store.update(job_id, cloud_session_id=cloud_session_id)
+            srv.schedule_cloud_sync(job_id, cloud_session_id, force=True)
         srv.runner.submit(job_id)
         return self._public_job(srv.store.get(job["id"]))
 
