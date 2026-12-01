@@ -22,17 +22,17 @@ import socketserver
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 import urllib.request
 import webbrowser
+from datetime import datetime, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from streamclipper import paths
-from streamclipper.cloud import CloudError, SupabaseClient
 from streamclipper.captions.styles import AUTO_STYLE, DEFAULT_HOOK_STYLE, HOOK_STYLES, STYLES
+from streamclipper.cloud import CloudError, SupabaseClient
 from streamclipper.dashboard import brandkit, editor, library, publishing
 from streamclipper.dashboard.jobs import (
     JobStore,
@@ -753,7 +753,10 @@ class Handler(BaseHTTPRequestHandler):
             return {
                 "enabled": False,
                 "connected": False,
-                "reason": "Cloud account sync is disabled in LAN mode because this dashboard uses one shared local workspace.",
+                "reason": (
+                    "Cloud account sync is disabled in LAN mode because this dashboard "
+                    "uses one shared local workspace."
+                ),
             }
         try:
             client = self.server.get_cloud_client()
@@ -925,7 +928,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 return self._send_json(
                     202,
-                    {"connected": False, "message": "Account created. Check your email to confirm it, then sign in here."},
+                    {
+                        "connected": False,
+                        "message": "Account created. Check your email to confirm it, then sign in here.",
+                    },
                 )
             except CloudError as exc:
                 raise HttpError(400, str(exc)) from None
@@ -968,7 +974,10 @@ class Handler(BaseHTTPRequestHandler):
             for job in jobs:
                 srv.store.update(job["id"], cloud_session_id=sid, cloud_sync_error="")
                 srv.schedule_cloud_sync(job["id"], sid, force=True)
-            return self._send_json(202, {"queued": len(jobs), "message": f"Cloud sync queued for {len(jobs)} local job(s)."})
+            return self._send_json(
+                202,
+                {"queued": len(jobs), "message": f"Cloud sync queued for {len(jobs)} local job(s)."},
+            )
         if api == ["jobs"]:
             return self._send_json(201, self._new_job(body))
         if len(api) == 3 and api[0] == "jobs":
