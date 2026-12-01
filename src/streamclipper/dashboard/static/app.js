@@ -1951,6 +1951,7 @@ async function pageSettings(root) {
   const sharesBox = h("div", { class: "stack" }, skeleton("line", 2));
   const brandBox = h("div", { class: "stack", id: "brand-kit" }, skeleton("line", 2));
   const pubBox = h("div", { class: "stack", id: "publishing" }, skeleton("line", 2));
+  const cloudBox = h("div", { class: "stack", id: "cloud-sync" }, skeleton("line", 2));
   const doctorBox = h("div");
   const row = (k, v, extra) => h("div", { class: "kv" }, h("span", { class: "k", text: k }), h("span", { class: "v mono", text: v }), extra || null);
   const status = (ok, text) => h("span", { class: "chip " + (ok ? "ok-chip" : "warn-chip") }, icon(ok ? "check" : "info", 12), text);
@@ -1978,11 +1979,100 @@ async function pageSettings(root) {
         s.gemini === "set" ? null : h("p", { class: "hint", text: "To use Gemini, set GEMINI_API_KEY before you start the dashboard. The key is never shown here." })
       ),
       section("palette", "Brand kit", "Logo, handle, font, colours and intro/outro cards. Turn it on per project under Advanced on Home.", brandBox),
+      section("cloud", "VFAB cloud account", "Optional sync for your projects, job status and ranked clip metadata. Video files stay on this PC.", cloudBox),
       section("upload", "Publishing", "Post clips with your own YouTube and Instagram accounts. Uploads are private unless you pick unlisted.", pubBox),
       section("share-2", "Share links", s.mode === "lan" ? "Network mode: links work for people on the same Wi-Fi." : "This PC only.", sharesBox),
       section("shield-check", "System check", "Checks Python, ffmpeg, Whisper, the GPU and CapCut.", h("div", {}, bDoc), doctorBox)
     )
   );
+  const loadCloud = async () => {
+    cloudBox.replaceChildren(spinner("Checking cloud connection ..."));
+    try {
+      const state = await api("GET", "/api/cloud");
+      if (!state.enabled) {
+        cloudBox.replaceChildren(h("p", { class: "muted", text: state.reason || "Cloud sync is not available in this dashboard mode." }));
+        return;
+      }
+      if (state.connected) {
+        const syncBtn = h("button", { class: "btn primary", type: "button" }, icon("cloud-upload", 15), "Sync local projects");
+        const outBtn = h("button", { class: "btn", type: "button" }, "Sign out");
+        syncBtn.addEventListener("click", async () => {
+          syncBtn.disabled = true;
+          try {
+            const result = await api("POST", "/api/cloud/sync", {});
+            toast(result.message || "Cloud sync queued.", "ok");
+          } catch (e) {
+            fail(e);
+          } finally {
+            syncBtn.disabled = false;
+          }
+        });
+        outBtn.addEventListener("click", async () => {
+          outBtn.disabled = true;
+          try {
+            await api("POST", "/api/cloud/signout", {});
+            toast("Signed out of VFAB cloud.", "ok");
+            await loadCloud();
+          } catch (e) {
+            fail(e);
+          } finally {
+            outBtn.disabled = false;
+          }
+        });
+        cloudBox.replaceChildren(
+          h("div", { class: "row tight" }, status(true, "Connected"), h("span", { class: "muted small", text: state.email || "" })),
+          row("Workspace", state.workspace_name || "VFAB workspace"),
+          row("Supabase project", state.project || ""),
+          h("p", { class: "hint", text: "Cloud sync stores project names, job status, clip scores, titles, timestamps and reasons. Source videos, rendered MP4s and local files are not uploaded." }),
+          h("div", { class: "row tight" }, syncBtn, outBtn)
+        );
+        return;
+      }
+
+      const email = h("input", { type: "email", autocomplete: "username", placeholder: "you@example.com", required: true });
+      const password = h("input", { type: "password", autocomplete: "current-password", placeholder: "At least 8 characters", required: true });
+      const displayName = h("input", { type: "text", autocomplete: "name", placeholder: "Your name" });
+      const signIn = h("button", { class: "btn primary", type: "button" }, icon("log-in", 15), "Sign in");
+      const signUp = h("button", { class: "btn", type: "button" }, "Create account");
+      const hint = h("p", { class: "hint", text: "Use your VFAB cloud account. If you create a new account, confirm the email Supabase sends before signing in." });
+      const submit = async (path, button) => {
+        const mail = email.value.trim();
+        const pass = password.value;
+        if (!mail || !pass) {
+          toast("Enter your email and password.", "error");
+          return;
+        }
+        if (path.endsWith("signup") && pass.length < 8) {
+          toast("Use a password with at least 8 characters.", "error");
+          return;
+        }
+        button.disabled = true;
+        try {
+          const result = await api("POST", path, { email: mail, password: pass, name: displayName.value.trim() });
+          toast(result.message || (result.connected ? "Connected to VFAB cloud." : "Account request submitted."), "ok");
+          await loadCloud();
+        } catch (e) {
+          fail(e);
+        } finally {
+          button.disabled = false;
+        }
+      };
+      signIn.addEventListener("click", () => submit("/api/cloud/signin", signIn));
+      signUp.addEventListener("click", () => submit("/api/cloud/signup", signUp));
+      password.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") submit("/api/cloud/signin", signIn);
+      });
+      cloudBox.replaceChildren(
+        field("Email", email),
+        field("Password", password),
+        field("Display name (new account)", displayName),
+        h("div", { class: "row tight" }, signIn, signUp),
+        hint
+      );
+    } catch (e) {
+      cloudBox.replaceChildren(errorBox(e));
+    }
+  };
   const loadShares = async () => {
     const r = await api("GET", "/api/shares");
     if (!r.lan) {
@@ -2037,7 +2127,7 @@ async function pageSettings(root) {
   };
   brandCard(brandBox);
   publishCard(pubBox);
-  await loadShares();
+  await Promise.all([loadShares(), loadCloud()]);
 }
 
 async function runDoctor(box, btn) {
