@@ -283,6 +283,29 @@ class DashboardServer(ThreadingHTTPServer):
             self.cloud_client = SupabaseClient.from_env()
         return self.cloud_client
 
+    def get_cloud_session(self, session_id: str):
+        with self.cloud_lock:
+            current = self.cloud_sessions.get(session_id)
+            if not current:
+                return None
+            snapshot = dict(current)
+        if float(snapshot.get("expires_at") or 0) <= time.time() + 60:
+            try:
+                refreshed = self.get_cloud_client().refresh_session(snapshot.get("refresh_token") or "")
+                if not refreshed.get("access_token"):
+                    raise CloudError("Supabase session refresh returned no access token.")
+                snapshot["access_token"] = refreshed["access_token"]
+                snapshot["refresh_token"] = refreshed.get("refresh_token") or snapshot.get("refresh_token")
+                snapshot["expires_at"] = time.time() + int(refreshed.get("expires_in") or 3600)
+                with self.cloud_lock:
+                    if session_id in self.cloud_sessions:
+                        self.cloud_sessions[session_id].update(snapshot)
+            except CloudError:
+                with self.cloud_lock:
+                    self.cloud_sessions.pop(session_id, None)
+                return None
+        return snapshot
+
     def _job_updated(self, job: dict):
         session_id = job.get("cloud_session_id")
         if session_id:
@@ -335,12 +358,11 @@ class DashboardServer(ThreadingHTTPServer):
             return None
 
     def _sync_cloud_job(self, job_id: str, session_id: str):
-        with self.cloud_lock:
-            session = self.cloud_sessions.get(session_id)
-            if not session:
-                return
-            access_token = session.get("access_token")
-            workspace = dict(session.get("workspace") or {})
+        session = self.get_cloud_session(session_id)
+        if not session:
+            return
+        access_token = session.get("access_token")
+        workspace = dict(session.get("workspace") or {})
         if not access_token or not workspace.get("id"):
             return
 
@@ -691,26 +713,9 @@ class Handler(BaseHTTPRequestHandler):
         session_id = self._cloud_cookie_id()
         if not session_id:
             return "", None
-        with self.server.cloud_lock:
-            session = self.server.cloud_sessions.get(session_id)
-            if not session:
-                return "", None
-            snapshot = dict(session)
-        if float(snapshot.get("expires_at") or 0) <= time.time() + 60:
-            try:
-                refreshed = self.server.get_cloud_client().refresh_session(snapshot.get("refresh_token") or "")
-                if not refreshed.get("access_token"):
-                    raise CloudError("Supabase session refresh returned no access token.")
-                snapshot["access_token"] = refreshed["access_token"]
-                snapshot["refresh_token"] = refreshed.get("refresh_token") or snapshot.get("refresh_token")
-                snapshot["expires_at"] = time.time() + int(refreshed.get("expires_in") or 3600)
-                with self.server.cloud_lock:
-                    if session_id in self.server.cloud_sessions:
-                        self.server.cloud_sessions[session_id].update(snapshot)
-            except CloudError:
-                with self.server.cloud_lock:
-                    self.server.cloud_sessions.pop(session_id, None)
-                return "", None
+        snapshot = self.server.get_cloud_session(session_id)
+        if not snapshot:
+            return "", None
         return session_id, snapshot
 
     def _cloud_store_session(self, auth_data: dict) -> tuple:
