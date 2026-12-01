@@ -28,7 +28,7 @@ The private Storage bucket is `vfab-private`; object paths must be rooted at the
 - Project, job and ranked-clip reads; project and job creation, job status updates, clip upserts, and sign-out.
 - Private Storage upload and expiring signed download URLs.
 
-It uses a publishable/anon key plus the signed-in user's access token. Do not put a Supabase service-role key in the desktop, Android, browser, or a distributed client.
+The VFAB application defaults to its own project URL and publishable key; both can be overridden with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The key is a publishable client key, not a secret. Every data operation uses the signed-in user's access token and Postgres Row Level Security. Never put a Supabase service-role key in the desktop, Android, browser, or a distributed client.
 
 ## Optional AI provider
 
@@ -36,7 +36,7 @@ The existing story-analysis pipeline also supports OpenAI Chat Completions throu
 
 ## Configuration
 
-Set these server-side or in a local environment before creating a client. On Windows PowerShell, use:
+The built-in VFAB project configuration works without local environment variables. To point a development build at a different Supabase project, override the URL/key. On Windows PowerShell, use:
 
 ```powershell
 $env:SUPABASE_URL = "https://puasjdfyxtzqlynwulqp.supabase.co"
@@ -54,12 +54,20 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 
 For older projects, `SUPABASE_ANON_KEY` is accepted as a compatibility fallback. The client rejects non-HTTPS project URLs.
 
+## Dashboard connection now implemented
+
+Open **Settings → VFAB cloud account** in the local dashboard. You can create an account or sign in with email/password. If Supabase email confirmation is enabled, confirm the email first. The dashboard keeps the access/refresh tokens server-side in memory and gives the browser an opaque HttpOnly, SameSite cookie. Sign in again after restarting the dashboard; server-side sessions are intentionally not written to disk.
+
+When signed in, new local jobs automatically create a Supabase project/job record. Progress/status is synced in the background (coalesced to avoid frequent writes), and finished jobs sync ranked clip metadata: score, category, title, timestamps, reason and selected text metadata. Use **Sync local projects** to attach and sync jobs already on this computer.
+
+**Video bytes are not uploaded.** Source recordings, local paths, rendered MP4s, thumbnails and CapCut drafts remain on the computer. The cloud copy is metadata only; it cannot remotely render or play local clips. Cloud account sync is disabled in `--lan` mode because that mode currently shares one local workspace and one access token across devices.
+
 ## Important product boundary
 
-This is a backend foundation, not yet a complete cloud SaaS release. The current dashboard and local `JobStore` still run on a single workspace and are not yet wired to Supabase sign-in, per-user job isolation, cloud queue workers, or cloud object-storage playback. Those integrations need to be built and tested before enabling multi-user cloud mode.
+This is not yet a cloud-processing service or multi-user SaaS. The processing queue and media library remain local to this installation. Supabase isolates cloud rows by workspace, but the current local dashboard/JobStore is not partitioned into independent local-user libraries. Cloud sync is a personal metadata backup/account connection, not a secure public team service. Remote workers, cloud file storage/playback, billing, quotas, account recovery and production tenant isolation remain separate work.
 
-The existing Render blueprint remains a paid, private, single-owner configuration. No Render service has been deployed by this change. Do not expose the current dashboard as a multi-user app.
+The existing Render blueprint remains a paid, private, single-owner configuration. No Render service has been deployed. Do not expose the current dashboard as a multi-user app.
 
 ## Tests
 
-`tests/test_cloud.py` exercises request construction, bearer-token propagation, scoped reads, sign-out, object-path validation, upload-size limits and password checks with a fake HTTP transport. It requires no real credentials or network.
+`tests/test_cloud.py` exercises the REST/Auth/Storage adapter with a fake HTTP transport. `tests/test_dashboard_cloud.py` tests dashboard sign-in, cookies, local-job metadata sync, sign-out, email-confirmation flow and LAN-mode restrictions. Neither requires live credentials or uploads real media.
