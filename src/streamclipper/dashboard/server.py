@@ -369,6 +369,22 @@ class DashboardServer(ThreadingHTTPServer):
         job = self.store.get(job_id)
         client = self.get_cloud_client()
         workspace_id = workspace["id"]
+        if job.get("cloud_workspace_id") != workspace_id:
+            # A local JobStore can be reused with a different cloud account later.
+            # Never reuse another workspace's remote project/job IDs.
+            self.store.update(
+                job_id,
+                cloud_workspace_id=workspace_id,
+                cloud_project_id=None,
+                cloud_job_id=new_job_id(),
+                cloud_job_created=False,
+                cloud_sync_error="",
+            )
+            job = self.store.get(job_id)
+        remote_job_id = job.get("cloud_job_id") or new_job_id()
+        if not job.get("cloud_job_id"):
+            self.store.update(job_id, cloud_job_id=remote_job_id)
+            job = self.store.get(job_id)
         project_id = job.get("cloud_project_id")
         if not project_id:
             label = str(job.get("label") or "Untitled project")
@@ -412,7 +428,7 @@ class DashboardServer(ThreadingHTTPServer):
             client.create_job(
                 access_token,
                 workspace_id,
-                str(job_id),
+                str(remote_job_id),
                 kind,
                 project_id=project_id,
                 input_data=input_data,
@@ -447,7 +463,7 @@ class DashboardServer(ThreadingHTTPServer):
         progress = job.get("progress") or {}
         if isinstance(progress, dict) and progress.get("error"):
             fields["error_message"] = str(progress["error"])[:1000]
-        client.update_job(access_token, str(job_id), fields)
+        client.update_job(access_token, str(remote_job_id), fields)
 
         if local_status in ("done", "failed", "cancelled", "stopped", "interrupted"):
             statuses = {j["id"]: j["status"] for j in self.store.list()}
@@ -455,7 +471,7 @@ class DashboardServer(ThreadingHTTPServer):
             rows = []
             for index, clip in enumerate(clips, 1):
                 row = {
-                    "job_id": str(job_id),
+                    "job_id": str(remote_job_id),
                     "workspace_id": workspace_id,
                     "rank": int(clip.get("rank") or index),
                     "clip_key": str(clip.get("key") or f"rank{index}")[:160],
