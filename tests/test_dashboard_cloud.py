@@ -20,18 +20,22 @@ class FakeCloudClient:
         return {"access_token": "access-test", "refresh_token": "refresh-test", "expires_in": 3600}
 
     def get_user(self, access_token):
-        assert access_token == "access-test"
-        return {"id": "user-1", "email": "creator@example.com"}
+        if access_token == "access-test":
+            return {"id": "user-1", "email": "creator@example.com"}
+        return {"id": "user-2", "email": "other@example.com"}
 
     def list_workspaces(self, access_token):
-        return [{"id": "11111111-1111-4111-8111-111111111111", "name": "My Studio", "owner_id": "user-1"}]
+        if access_token == "access-test":
+            return [{"id": "11111111-1111-4111-8111-111111111111", "name": "My Studio", "owner_id": "user-1"}]
+        return [{"id": "33333333-3333-4333-8333-333333333333", "name": "Other Studio", "owner_id": "user-2"}]
 
     def create_workspace(self, access_token, name):
         raise AssertionError("signup trigger should already create a workspace")
 
     def create_project(self, access_token, workspace_id, name, source_url="", source_type="unknown", settings=None):
+        project_number = len(self.projects) + 2
         row = {
-            "id": "22222222-2222-4222-8222-222222222222",
+            "id": f"{project_number:08d}-2222-4222-8222-222222222222",
             "workspace_id": workspace_id,
             "name": name,
             "source_url": source_url,
@@ -101,7 +105,7 @@ def test_cloud_signin_and_local_job_metadata_sync(tmp_path, monkeypatch):
         assert len(fake.projects) == 1
         assert fake.projects[0]["source_type"] == "youtube"
         assert fake.projects[0]["source_url"].startswith("https://www.youtube.com/")
-        assert len(fake.jobs) == 1 and fake.jobs[0]["id"] == job["id"]
+        assert len(fake.jobs) == 1
         assert fake.jobs[0]["project_id"] == fake.projects[0]["id"]
         assert fake.updates and fake.updates[-1][1]["status"] == "completed"
         assert fake.clips and all(row["workspace_id"] == "11111111-1111-4111-8111-111111111111" for row in fake.clips)
@@ -109,8 +113,36 @@ def test_cloud_signin_and_local_job_metadata_sync(tmp_path, monkeypatch):
 
         stored = json.loads((dash.srv.store.job_dir(job["id"]) / "job.json").read_text(encoding="utf-8"))
         assert stored["cloud_project_id"] == fake.projects[0]["id"]
+        assert stored["cloud_workspace_id"] == "11111111-1111-4111-8111-111111111111"
         assert stored["cloud_job_created"] is True
+        first_remote_job_id = stored["cloud_job_id"]
+        assert first_remote_job_id == fake.jobs[0]["id"] and first_remote_job_id != job["id"]
+        assert fake.updates[-1][0] == first_remote_job_id
+        assert all(row["job_id"] == first_remote_job_id for row in fake.clips)
         assert "access-test" not in json.dumps(stored) and "refresh-test" not in json.dumps(stored)
+
+        # Reusing this local workspace with a second cloud account gets new remote IDs,
+        # rather than pointing the second account at the first account's project/job.
+        dash.srv.cloud_sessions["second-session"] = {
+            "access_token": "access-two",
+            "refresh_token": "refresh-two",
+            "expires_at": time.time() + 3600,
+            "user_id": "user-2",
+            "email": "other@example.com",
+            "workspace": {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "name": "Other Studio",
+                "owner_id": "user-2",
+            },
+        }
+        dash.srv._sync_cloud_job(job["id"], "second-session")
+        updated = json.loads((dash.srv.store.job_dir(job["id"]) / "job.json").read_text(encoding="utf-8"))
+        second_remote_job_id = updated["cloud_job_id"]
+        assert updated["cloud_workspace_id"] == "33333333-3333-4333-8333-333333333333"
+        assert updated["cloud_project_id"] == fake.projects[1]["id"]
+        assert second_remote_job_id != first_remote_job_id
+        assert fake.jobs[1]["id"] == second_remote_job_id
+        assert any(row["job_id"] == second_remote_job_id and row["workspace_id"] == "33333333-3333-4333-8333-333333333333" for row in fake.clips)
 
         status, _headers, _body = dash.req("POST", "/api/cloud/signout", {}, cookie=cookie)
         assert status == 200 and fake.signed_out == ["access-test"]
