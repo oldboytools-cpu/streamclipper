@@ -371,9 +371,10 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 class Runner:
     """One worker thread: runs queued jobs one at a time (they all use the GPU)."""
 
-    def __init__(self, store: JobStore, on_finish=None):
+    def __init__(self, store: JobStore, on_finish=None, on_update=None):
         self.store = store
         self.on_finish = on_finish  # called with the job dict after a job ended
+        self.on_update = on_update  # called with the job dict after a status/progress update
         self.queue = deque()
         self.cond = threading.Condition()
         self.current = None  # (job_id, Popen)
@@ -382,11 +383,20 @@ class Runner:
         self.thread = threading.Thread(target=self._loop, name="streamclipper-jobs", daemon=True)
         self.thread.start()
 
+    def _notify_update(self, job_id: str):
+        if self.on_update is None:
+            return
+        try:
+            self.on_update(self.store.get(job_id))
+        except Exception as e:
+            print(f"Dashboard: job update callback failed: {type(e).__name__}: {str(e)[:200]}")
+
     def submit(self, job_id: str) -> None:
         with self.cond:
             self.store.update(job_id, status="queued", stage="queued", progress={}, returncode=None, ended=None)
             self.queue.append(job_id)
             self.cond.notify_all()
+        self._notify_update(job_id)
 
     def queued_ids(self) -> list:
         with self.cond:
@@ -436,14 +446,22 @@ class Runner:
                 )
             except OSError as e:
                 store.update(job_id, status="failed", stage="failed", ended=time.time(), progress={"error": str(e)})
+                self._notify_update(job_id)
+                if self.on_finish is not None:
+                    try:
+                        self.on_finish(store.get(job_id))
+                    except Exception as callback_error:
+                        print(f"Dashboard: after job {job_id}: {callback_error}")
                 return
             self.current = (job_id, proc)
             store.update(job_id, status="running", stage="starting", started=time.time())
+            self._notify_update(job_id)
             prog, buf = None, b""
             while True:
                 done = proc.poll() is not None
                 offset, buf, prog = self._read_progress(log_path, offset, buf, prog, max_clips)
                 store.update(job_id, stage=prog["stage"], progress=public_progress(prog))
+                self._notify_update(job_id)
                 if done:
                     break
                 time.sleep(POLL_S)
@@ -486,6 +504,12 @@ class Runner:
             if job_id in self.queue:
                 self.queue.remove(job_id)
                 self.store.update(job_id, status="cancelled", stage="cancelled", ended=time.time())
+                self._notify_update(job_id)
+                if self.on_finish is not None:
+                    try:
+                        self.on_finish(self.store.get(job_id))
+                    except Exception as callback_error:
+                        print(f"Dashboard: after job {job_id}: {callback_error}")
                 return "cancelled"
         cur = self.current
         if not cur or cur[0] != job_id:
@@ -493,6 +517,7 @@ class Runner:
         proc = cur[1]
         self.requested[job_id] = how
         self.store.update(job_id, stage="stopping")
+        self._notify_update(job_id)
         if how == "stopped" and self._live_already_stopping(job_id):
             # --stop-after was reached: the run is finishing its queued clips; a signal now would cut that short
             return how
