@@ -45,11 +45,17 @@ After the workflow succeeds:
 
 This is a debug APK for direct testing, not a Play Store release. A signed release APK/AAB needs a private signing key and a separate release workflow.
 
-## Optional cloud connection
+## Optional Supabase account sync
 
-The existing render.yaml creates a private single-owner cloud workspace with a generated access token and persistent storage. The selected Render CPU instance and disk are paid resources; check current pricing before creating it. After deployment, copy the private HTTPS token URL from the service logs into the Android app. Cloud mode can be reached when the laptop is off, but cloud CPU processing and storage are billed by the host.
+On the Windows dashboard, open **Settings → VFAB cloud account**. Create an account or sign in with email/password, then use **Sync local projects** to sync existing jobs. New jobs created while signed in are synced automatically.
 
-Do not treat this single-token cloud workspace as a multi-user consumer service. It does not yet include separate user accounts, per-user isolation, subscription billing or a public production API.
+This first cloud connection syncs project names, job status/progress and ranked clip metadata only. It does **not** upload source recordings, local file paths, rendered MP4s, thumbnails or CapCut drafts. Processing and the media library still live on the laptop, so the laptop must remain on for local clipping and playback. Dashboard cloud sessions are stored in process memory; sign in again after restarting the dashboard. Cloud sync is disabled in LAN mode.
+
+## Optional remote cloud processing
+
+The existing render.yaml creates a private single-owner cloud workspace with a generated access token and persistent storage. The selected Render CPU instance and disk are paid resources; check current pricing before creating it. After deployment, copy the private HTTPS token URL from the service logs into the Android app. Cloud CPU processing and storage are billed by the host.
+
+Do not treat this single-token cloud workspace as a multi-user consumer service. Separate local-user libraries, secure team roles, subscriptions, quotas, remote worker isolation and a public production API are not complete.
 
 ## What this version does and does not do
 
