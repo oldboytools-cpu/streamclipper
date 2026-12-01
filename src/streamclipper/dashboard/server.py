@@ -22,6 +22,7 @@ import socketserver
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 import urllib.request
 import webbrowser
 from http.cookies import CookieError, SimpleCookie
@@ -30,6 +31,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from streamclipper import paths
+from streamclipper.cloud import CloudError, SupabaseClient
 from streamclipper.captions.styles import AUTO_STYLE, DEFAULT_HOOK_STYLE, HOOK_STYLES, STYLES
 from streamclipper.dashboard import brandkit, editor, library, publishing
 from streamclipper.dashboard.jobs import (
@@ -77,6 +79,7 @@ LAN_WARNING = (
 )
 SHARE_LABEL = "Works for people on the same Wi-Fi/network"
 COOKIE = "sc_access"
+CLOUD_COOKIE = "sc_cloud"
 GALLERY_GEOMETRY = {"tile_w": 520, "tile_h": 280, "label_h": 40, "cols": 3, "gap": 6}  # gallery.py constants
 
 
@@ -236,6 +239,15 @@ class DashboardServer(ThreadingHTTPServer):
         self.ws.mkdir(parents=True, exist_ok=True)
         (self.ws / "uploads").mkdir(exist_ok=True)
         self.lan = bool(lan)
+        # Cloud sessions are process-memory only. The browser receives an opaque HttpOnly
+        # cookie; Supabase access/refresh tokens are never put in browser storage or job files.
+        self.cloud_client = None
+        self.cloud_sessions = {}
+        self.cloud_lock = threading.RLock()
+        self.cloud_sync_lock = threading.Lock()
+        self.cloud_sync_pending = {}
+        self.cloud_sync_running = set()
+        self.cloud_sync_last = {}
         configured_access = os.environ.get("STREAMCLIPPER_ACCESS_TOKEN", "").strip()
         if self.lan and configured_access and len(configured_access) < 32:
             raise ValueError("STREAMCLIPPER_ACCESS_TOKEN must contain at least 32 characters.")
@@ -243,7 +255,11 @@ class DashboardServer(ThreadingHTTPServer):
         self.csrf = secrets.token_urlsafe(24)
         self.draft_root = str(draft_root or "")
         self.store = JobStore(self.ws)
-        self.runner = Runner(self.store, on_finish=self._job_finished)
+        self.runner = Runner(
+            self.store,
+            on_finish=self._job_finished,
+            on_update=self._job_updated,
+        )
         self.shares = ShareStore(self.ws)
         self.public_host = lan_ip() if lan else "127.0.0.1"
         self.doctor = {"running": False, "rows": None, "ended": None}
@@ -262,9 +278,186 @@ class DashboardServer(ThreadingHTTPServer):
         self.ollama.get(wait=0)
         threading.Thread(target=gallery_geometry, daemon=True).start()
 
+    def get_cloud_client(self):
+        if self.cloud_client is None:
+            self.cloud_client = SupabaseClient.from_env()
+        return self.cloud_client
+
+    def _job_updated(self, job: dict):
+        session_id = job.get("cloud_session_id")
+        if session_id:
+            self.schedule_cloud_sync(job["id"], session_id)
+
     def _job_finished(self, job: dict):
         library.fix_variant_name(self.store, job)
         editor.fix_history_name(self.store, job)
+        session_id = job.get("cloud_session_id")
+        if session_id:
+            self.schedule_cloud_sync(job["id"], session_id, force=True)
+
+    def schedule_cloud_sync(self, job_id: str, session_id: str, force: bool = False):
+        """Coalesce progress updates and sync one job on a background thread."""
+        now = time.time()
+        with self.cloud_sync_lock:
+            if not force and now - self.cloud_sync_last.get(job_id, 0.0) < 15.0:
+                return
+            self.cloud_sync_last[job_id] = now
+            self.cloud_sync_pending[job_id] = session_id
+            if job_id in self.cloud_sync_running:
+                return
+            self.cloud_sync_running.add(job_id)
+        threading.Thread(target=self._cloud_sync_loop, args=(job_id,), daemon=True).start()
+
+    def _cloud_sync_loop(self, job_id: str):
+        while True:
+            with self.cloud_sync_lock:
+                session_id = self.cloud_sync_pending.pop(job_id, None)
+                if session_id is None:
+                    self.cloud_sync_running.discard(job_id)
+                    return
+            try:
+                self._sync_cloud_job(job_id, session_id)
+            except Exception as e:
+                # Cloud failure must never interrupt local clipping or the worker queue.
+                try:
+                    self.store.update(job_id, cloud_sync_error=str(e)[:300])
+                except Exception:
+                    pass
+                print(f"Dashboard cloud sync: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+
+    @staticmethod
+    def _iso_time(value):
+        if not value:
+            return None
+        try:
+            return datetime.fromtimestamp(float(value), tz=timezone.utc).isoformat()
+        except (TypeError, ValueError, OSError, OverflowError):
+            return None
+
+    def _sync_cloud_job(self, job_id: str, session_id: str):
+        with self.cloud_lock:
+            session = self.cloud_sessions.get(session_id)
+            if not session:
+                return
+            access_token = session.get("access_token")
+            workspace = dict(session.get("workspace") or {})
+        if not access_token or not workspace.get("id"):
+            return
+
+        job = self.store.get(job_id)
+        client = self.get_cloud_client()
+        workspace_id = workspace["id"]
+        project_id = job.get("cloud_project_id")
+        if not project_id:
+            label = str(job.get("label") or "Untitled project")
+            kind = source_kind(label)
+            source_type = kind if kind in ("youtube", "twitch", "kick") else (
+                "live" if job.get("kind") == "live" else "upload" if kind == "file" else "unknown"
+            )
+            source_url = label if re.match(r"^https?://", label, re.I) else ""
+            project = client.create_project(
+                access_token,
+                workspace_id,
+                label[:120],
+                source_url=source_url,
+                source_type=source_type,
+                settings={"mode": job.get("kind"), "options": job.get("options") or {}},
+            )
+            project_id = (project or {}).get("id")
+            if not project_id:
+                raise CloudError("Supabase did not return a project ID.")
+            self.store.update(
+                job_id,
+                cloud_project_id=project_id,
+                cloud_workspace_id=workspace_id,
+                cloud_synced_at=time.time(),
+                cloud_sync_error="",
+            )
+            job = self.store.get(job_id)
+
+        if not job.get("cloud_job_created"):
+            kind = job.get("kind") or "other"
+            if kind == "podcast":
+                kind = "vod"
+            if kind not in ("vod", "live", "upload", "render", "export", "other"):
+                kind = "other"
+            source_label = str(job.get("label") or "")
+            source_type = source_kind(source_label)
+            input_data = {
+                "label": source_label[:200],
+                "source_type": source_type,
+            }
+            client.create_job(
+                access_token,
+                workspace_id,
+                str(job_id),
+                kind,
+                project_id=project_id,
+                input_data=input_data,
+                options=job.get("options") or {},
+            )
+            self.store.update(job_id, cloud_job_created=True)
+            job = self.store.get(job_id)
+
+        local_status = str(job.get("status") or "queued")
+        cloud_status = {
+            "done": "completed",
+            "running": "running",
+            "queued": "queued",
+            "failed": "failed",
+            "cancelled": "cancelled",
+            "stopped": "stopped",
+            "interrupted": "interrupted",
+            "stopping": "running",
+        }.get(local_status, "failed")
+        fields = {
+            "status": cloud_status,
+            "stage": str(job.get("stage") or cloud_status)[:80],
+            "progress": job.get("progress") if isinstance(job.get("progress"), dict) else {},
+            "options": job.get("options") if isinstance(job.get("options"), dict) else {},
+        }
+        started = self._iso_time(job.get("started"))
+        ended = self._iso_time(job.get("ended"))
+        if started:
+            fields["started_at"] = started
+        if ended:
+            fields["ended_at"] = ended
+        progress = job.get("progress") or {}
+        if isinstance(progress, dict) and progress.get("error"):
+            fields["error_message"] = str(progress["error"])[:1000]
+        client.update_job(access_token, str(job_id), fields)
+
+        if local_status in ("done", "failed", "cancelled", "stopped", "interrupted"):
+            statuses = {j["id"]: j["status"] for j in self.store.list()}
+            clips = library.list_clips(self.store, str(job_id), statuses)
+            rows = []
+            for index, clip in enumerate(clips, 1):
+                row = {
+                    "job_id": str(job_id),
+                    "workspace_id": workspace_id,
+                    "rank": int(clip.get("rank") or index),
+                    "clip_key": str(clip.get("key") or f"rank{index}")[:160],
+                    "metadata": {
+                        "description": str(clip.get("description") or "")[:500],
+                        "hashtags": list(clip.get("hashtags") or [])[:20],
+                        "hook_headline": str(clip.get("hook_headline") or "")[:160],
+                        "breakdown": clip.get("breakdown") if isinstance(clip.get("breakdown"), dict) else {},
+                    },
+                }
+                for field, value in (
+                    ("title", clip.get("title")),
+                    ("category", clip.get("category")),
+                    ("reason", clip.get("reason")),
+                    ("score", clip.get("score")),
+                    ("start_seconds", clip.get("start")),
+                    ("end_seconds", clip.get("end")),
+                ):
+                    if value is not None and value != "":
+                        row[field] = value
+                rows.append(row)
+            if rows:
+                client.upsert_clips(access_token, rows)
+        self.store.update(job_id, cloud_synced_at=time.time(), cloud_sync_error="")
 
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)  # skip getfqdn(): it can take seconds on Windows
