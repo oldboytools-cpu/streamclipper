@@ -6,10 +6,10 @@ key in a desktop, mobile, browser, or distributed application.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import uuid
-from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -30,7 +30,7 @@ class CloudError(RuntimeError):
         self.status = status
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class CloudConfig:
     url: str
     publishable_key: str
