@@ -4,6 +4,7 @@ Use only a Supabase publishable/anon key in the client. Never put a service-role
 key in a desktop, mobile, browser, or distributed application.
 """
 
+# ruff: noqa: I001
 from __future__ import annotations
 
 import dataclasses
